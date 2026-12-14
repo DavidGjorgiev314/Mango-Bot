@@ -1,5 +1,3 @@
-const axios = require('axios');
-const cheerio = require('cheerio');
 const {
   ModalBuilder,
   TextInputBuilder,
@@ -18,6 +16,7 @@ const { ensureProfile, awardXp, awardLocalXp } = require('./leveling');
 const { todayKey, isSameDay } = require('./time');
 const { updateOwnerSummary } = require('./ownerSummary');
 const { loadCounter } = require('../ready');
+const { parseVerse } = require('../autoverse');
 
 const READ_GIF = 'https://tenor.com/view/the-chosen-os-escolhidos-los-elegidos-jonathan-roumie-jesus-the-chosen-gif-1127020769398794637';
 const DOUBLE_XP_GIF = 'https://tenor.com/view/the-chosen-jesus-andrew-simon-dancing-gif-18185342';
@@ -107,16 +106,11 @@ async function handleTranslate(interaction) {
   await interaction.deferReply({ flags: 64 });
 
   try {
-    const response = await axios.get('https://www.bible.com/mk/verse-of-the-day', {
-      timeout: 15000,
-    });
-    const $ = cheerio.load(response.data);
-
-    const verseText = $('div[class*="border"] a').first().text().trim();
-    const verseReference = $('div[class*="border"] p').first().text().trim();
+    const verse = await parseVerse('https://www.bible.com/mk/verse-of-the-day');
+    if (!verse) throw new Error('could not parse translated verse');
 
     return interaction.editReply({
-      content: `📖 **${verseReference}**\n${verseText}`,
+      content: `📖 **${verse.verseReference}**\n${verse.verseText}`,
       flags: 64,
     });
   } catch (error) {

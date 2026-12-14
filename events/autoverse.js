@@ -102,65 +102,69 @@ async function fetchVersePage(url) {
   throw lastError || new Error('all VOTD fetch strategies failed');
 }
 
+async function parseVerse(url) {
+  const html = await fetchVersePage(url);
+  const $ = cheerio.load(html);
+
+  const meta = (name) =>
+    $(`meta[property="${name}"]`).attr('content') ||
+    $(`meta[name="${name}"]`).attr('content');
+
+  let verseReference = $('p[style*="--reference-length"]').first().text().trim();
+  let verseText = $('p.font-source-serif').first().text().trim();
+
+  if (!verseReference || !verseText) {
+    const desc = meta('og:description') || '';
+    const match = desc.match(/^(.+?\d+:\d+(?:\s*[-–,]\s*\d+)?)\s+(.+)$/);
+    if (match) {
+      verseReference = verseReference || match[1].trim();
+      verseText = verseText || match[2].trim();
+    }
+  }
+
+  if (!verseReference || !verseText) return null;
+
+  let imageUrl = null;
+  $('script[type="application/ld+json"]').each((_, el) => {
+    try {
+      const raw = JSON.parse($(el).html());
+      for (const data of Array.isArray(raw) ? raw : [raw]) {
+        const image =
+          data?.image &&
+          (typeof data.image === 'string' ? data.image : data.image.url);
+        if (image) {
+          imageUrl = image;
+          return false;
+        }
+      }
+    } catch {
+      // ignore malformed JSON-LD blocks
+    }
+  });
+  imageUrl = imageUrl || meta('og:image') || meta('twitter:image');
+
+  return { verseReference, verseText, imageUrl };
+}
+
 async function getVerseOfTheDay(counter) {
   try {
-    const url = 'https://www.bible.com/verse-of-the-day';
-    const html = await fetchVersePage(url);
-    const $ = cheerio.load(html);
-
-    const meta = (name) =>
-      $(`meta[property="${name}"]`).attr('content') ||
-      $(`meta[name="${name}"]`).attr('content');
-
-    let verseReference = $('p[style*="--reference-length"]').first().text().trim();
-    let verseText = $('p.font-source-serif').first().text().trim();
-
-    if (!verseReference || !verseText) {
-      const desc = meta('og:description') || '';
-      const match = desc.match(/^(.+?\d+:\d+(?:\s*[-–,]\s*\d+)?)\s+(.+)$/);
-      if (match) {
-        verseReference = verseReference || match[1].trim();
-        verseText = verseText || match[2].trim();
-      }
-    }
-
-    if (!verseReference || !verseText) {
+    const verse = await parseVerse('https://www.bible.com/verse-of-the-day');
+    if (!verse) {
       console.error('VOTD: could not parse reference/text from page.');
       return null;
     }
 
-    let imageUrl = null;
-    $('script[type="application/ld+json"]').each((_, el) => {
-      try {
-        const raw = JSON.parse($(el).html());
-        for (const data of Array.isArray(raw) ? raw : [raw]) {
-          const image =
-            data?.image &&
-            (typeof data.image === 'string' ? data.image : data.image.url);
-          if (image) {
-            imageUrl = image;
-            return false;
-          }
-        }
-      } catch {
-        // ignore malformed JSON-LD blocks
-      }
-    });
-    imageUrl = imageUrl || meta('og:image') || meta('twitter:image');
-
-    const appIconUrl = 'https://www.bible.com/favicon.ico';
-
     const embed = new EmbedBuilder()
       .setTitle(`:cross: Bible Verse of the Day (#${counter}) :cross:`)
-      .setDescription(`📖 **${verseReference}**\n${verseText}`)
+      .setDescription(`📖 **${verse.verseReference}**\n${verse.verseText}`)
       .setColor('Random')
       .setFooter({
         text: 'Read your Bible! Verse fetched from Bible.com',
-        iconURL: appIconUrl,
+        iconURL: 'https://m.media-amazon.com/images/I/61zcsYskdhL.png',
       });
 
-    if (imageUrl) {
-      embed.setImage(imageUrl);
+    if (verse.imageUrl) {
+      embed.setImage(verse.imageUrl);
     }
 
     return embed;
@@ -220,5 +224,6 @@ async function sendVerseOfTheDayToChannel(channel, counter) {
 
 module.exports = {
   sendVerseOfTheDayToChannel,
-  getVerseOfTheDay
+  getVerseOfTheDay,
+  parseVerse
 };
